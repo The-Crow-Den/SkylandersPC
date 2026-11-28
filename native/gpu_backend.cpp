@@ -17,6 +17,7 @@
 #include "portal_library.hpp"
 #include "pc_overlay_bridge.hpp"
 #include "hle/virtual_portal.hpp"
+#include "controller_glyph_swap.hpp"
 #include <array>
 #include <algorithm>
 #include <cstdio>
@@ -28,6 +29,10 @@
 #include <mutex>
 #include <unordered_map>
 #include <signal.h>
+#include <chrono>
+#include <fstream>
+#include <thread>
+#include <vector>
 
 namespace {
 // The game's executable as main.cpp mapped it (SkyGpu::set_guest_image, runtime_guest_image).
@@ -56,6 +61,96 @@ std::array<SDL_Gamepad*,2> physical_gamepads{};
 std::array<std::atomic<int>,2> controller_families{};
 extern "C" int sky_controller_family(int player){return player>=0 && player<2?controller_families[static_cast<unsigned>(player)].load():0;}
 std::mutex gamepad_mutex;
+
+// Live controller prompts (controller_glyph_swap.hpp): textures are recognised as the renderer
+// uploads them, and a watcher thread rewrites the ones in another style (and, when the wanted
+// style changes, every one seen) and has the renderer upload them again.
+namespace GlyphSwap {
+ControllerGlyphSwap::Table table;
+std::atomic<int> active{ControllerGlyphSwap::playstation};
+std::mutex seen_mutex;
+std::vector<std::pair<std::uint64_t,std::size_t>> seen; // guest address, texture
+std::atomic<bool> pending{false}; // the renderer uploaded a texture in another style
+void filter(std::uint64_t address, std::uint64_t size) {
+    std::size_t texture = 0;
+    auto* memory = reinterpret_cast<unsigned char*>(address);
+    const int style = table.match(memory, static_cast<std::size_t>(size), texture);
+    if (style < 0) return;
+    {
+        std::lock_guard lock(seen_mutex);
+        if (std::find(seen.begin(), seen.end(), std::pair{address, texture}) == seen.end()) {
+            if (seen.size() >= 512) seen.erase(seen.begin());
+            seen.emplace_back(address, texture);
+            std::fprintf(stderr, "{\"event\":\"controller-prompt-texture\",\"texture\":%zu,\"address\":%llu,\"size\":%llu,\"style\":\"%s\"}\n",
+                         texture, static_cast<unsigned long long>(address), static_cast<unsigned long long>(size), ControllerGlyphSwap::name(style));
+        }
+    }
+    // A texture in another style is rewritten by the watcher, not here: the renderer holds its
+    // texture lock now, and a write to the image's write-protected pages would fault into a
+    // handler that waits for that lock. Until then the old style shows (at most 250 ms).
+    if (style != active.load()) pending.store(true);
+}
+// Rewrites every texture seen in the wanted style and tells the GPU side, so it uploads them again.
+void apply(int want, bool announce) {
+    active.store(want);
+    std::vector<std::pair<std::uint64_t,std::size_t>> current;
+    { std::lock_guard lock(seen_mutex); current = seen; }
+    std::vector<std::pair<std::uint64_t,std::size_t>> gone;
+    for (const auto& [address, texture] : current) {
+        const auto& item = table.texture(texture);
+        std::size_t found = 0;
+        auto* memory = reinterpret_cast<unsigned char*>(address);
+        // The game may have freed it since (a level left): only a texture still there is touched.
+        if (!runtime_memory_is_mapped(address, item.length) || table.match(memory, item.length, found) < 0 || found != texture) {
+            gone.emplace_back(address, texture); continue;
+        }
+        // Only the bytes the styles differ in are written (the font's shapes texture is 3 MB,
+        // its prompts the last 0.7 MB).
+        if (item.first >= item.last) continue;
+        const auto at = address + item.first;
+        const auto span = item.last - item.first;
+        runtime_memory_prepare_cpu_write(at, span);
+        std::memcpy(memory + item.first, item.copies[static_cast<std::size_t>(want)].data() + item.first, span);
+        runtime_memory_note_host_write(at, span);
+        Renderer::invalidate_images(at, span);
+    }
+    if (!gone.empty()) {
+        std::lock_guard lock(seen_mutex);
+        std::erase_if(seen, [&](const auto& entry) { return std::find(gone.begin(), gone.end(), entry) != gone.end(); });
+    }
+    if (announce) {
+        std::printf("Controller prompts: %s (%zu of %zu textures redrawn)\n", ControllerGlyphSwap::name(want), current.size() - gone.size(), current.size());
+        std::fflush(stdout);
+    }
+}
+void start() {
+    const auto* path = std::getenv("SKY_CONTROLLER_GLYPH_SWAP");
+    if (!path || !*path) return;
+    std::ifstream in(path, std::ios::binary);
+    std::vector<unsigned char> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!table.load(file)) { std::fprintf(stderr, "Controller prompts: invalid swap file; prompts stay as launched\n"); return; }
+    const auto* launched = std::getenv("SKY_ACTIVE_CONTROLLER_GLYPHS");
+    active.store(launched && !std::strcmp(launched, "xbox") ? ControllerGlyphSwap::xbox :
+                 launched && !std::strcmp(launched, "nintendo") ? ControllerGlyphSwap::nintendo : ControllerGlyphSwap::playstation);
+    Renderer::set_upload_filter(&filter);
+    std::thread([] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            const int current = active.load();
+            const int want = ControllerGlyphSwap::wanted(sky_pc_controller_glyphs(), sky_controller_family(0), current);
+            if (want != current) apply(want, true);
+            else if (pending.exchange(false)) apply(want, false);
+        }
+    }).detach();
+}
+}
+extern "C" const char* sky_active_controller_glyphs() {
+    if (GlyphSwap::table.empty()) {
+        const auto* launched = std::getenv("SKY_ACTIVE_CONTROLLER_GLYPHS");
+        return launched ? launched : "playstation";
+    }
+    return ControllerGlyphSwap::name(GlyphSwap::active.load());
+}
 void (*portal_load)(const char*) = nullptr;
 void (*portal_remove)() = nullptr;
 void (*portal_trap)(const char*) = nullptr;
@@ -144,7 +239,16 @@ void update_gamepad(const SDL_Event* event = nullptr) {
             {SDL_GAMEPAD_BUTTON_LEFT_STICK,2}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK,4},
             {SDL_GAMEPAD_BUTTON_START,8}, {SDL_GAMEPAD_BUTTON_GUIDE,0x10000},
             {SDL_GAMEPAD_BUTTON_TOUCHPAD,0x100000}};
-        for (const auto& [button, mask] : buttons) if (SDL_GetGamepadButton(physical_gamepad, button)) state.buttons |= mask;
+        // B at the bottom (Nintendo layout): face buttons by label, A confirms (as the renderer's
+        // events, shim/window.cpp FaceButtonsByLabel).
+        const bool by_label = SDL_GetGamepadButtonLabel(physical_gamepad, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;
+        for (auto [button, mask] : buttons) {
+            if (by_label) {
+                button = button == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_GAMEPAD_BUTTON_EAST : button == SDL_GAMEPAD_BUTTON_EAST ? SDL_GAMEPAD_BUTTON_SOUTH :
+                    button == SDL_GAMEPAD_BUTTON_WEST ? SDL_GAMEPAD_BUTTON_NORTH : button == SDL_GAMEPAD_BUTTON_NORTH ? SDL_GAMEPAD_BUTTON_WEST : button;
+            }
+            if (SDL_GetGamepadButton(physical_gamepad, button)) state.buttons |= mask;
+        }
         constexpr SDL_GamepadAxis axes[]{SDL_GAMEPAD_AXIS_LEFTX,SDL_GAMEPAD_AXIS_LEFTY,SDL_GAMEPAD_AXIS_RIGHTX,SDL_GAMEPAD_AXIS_RIGHTY};
         for (unsigned i=0;i<4;++i) state.axes[i] = static_cast<unsigned char>((static_cast<int>(SDL_GetGamepadAxis(physical_gamepad,axes[i]))+32768)/256);
         for (unsigned i=0;i<2;++i) {
@@ -523,6 +627,7 @@ std::uint64_t call(std::string_view identity, const std::uint64_t* a) {
                 sdk_version, psf_attributes, window_width, window_height};
             if (!Renderer::init(config)) throw std::runtime_error("Vulkan presenter initialization failed");
             apply_window_icon();
+            GlyphSwap::start();
             if (const auto* fullscreen = std::getenv("SKY_FULLSCREEN"); fullscreen && !std::strcmp(fullscreen,"1")) {
                 int count=0; auto** windows=SDL_GetWindows(&count);
                 if (count > 0) SDL_SetWindowFullscreen(windows[0],true);

@@ -67,6 +67,15 @@ int skyrender_pointer_wanted(void);
 typedef void (*SkyRenderPadFilter)(uint32_t *buttons, const uint8_t *sticks);
 void skyrender_add_pad_filter(SkyRenderPadFilter filter);
 void skyrender_filter_pad(uint32_t *buttons, const uint8_t *sticks);
+/* A module's look at an image's bytes in guest memory just before they are uploaded (any thread,
+ * the texture cache locked): it may rewrite them in place, but must not call back into the
+ * renderer. One filter; null removes it. */
+typedef void (*SkyRenderUploadFilter)(uint64_t address, uint64_t size);
+void skyrender_set_upload_filter(SkyRenderUploadFilter filter);
+void skyrender_filter_upload(uint64_t address, uint64_t size);
+/* A module rewrote texture data in guest memory (not from the upload filter): images over it are
+ * uploaded again before their next use. */
+void skyrender_invalidate_images(uint64_t address, uint64_t size);
 /* The shown frame's width / height (the display buffer's; the window letterboxes it). */
 float skyrender_frame_aspect(void);
 /* A line of text over the game, near the bottom, until called with NULL (any thread). */

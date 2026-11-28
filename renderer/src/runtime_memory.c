@@ -878,6 +878,13 @@ void runtime_memory_note_cpu_write(uintptr_t address, uint64_t size) {
         }
     }
 }
+/* A host module rewrote guest bytes (the live controller prompts): told to the GPU side as the
+ * game's own libc copies are, whether or not the pages are watched now. */
+void runtime_memory_note_host_write(uintptr_t address, uint64_t size) {
+    if (!size) return;
+    if (hook_cpu_write) hook_cpu_write(address,size);
+    else runtime_memory_note_write(address,size);
+}
 /* renderer: write traps the GPU side keeps on guest pages, by reason (bits: a VRAM copy of the page,
  * an image made from it, ...). A page with any reason is read-only for the game even where its
  * own protection allows writes; the fault goes to the GPU library's handlers, and each clears

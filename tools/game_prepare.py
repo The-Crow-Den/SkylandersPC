@@ -397,9 +397,7 @@ def prepare_optional(root, entry, name, progress):
             try:from . import import_controller_glyphs as importer
             except ImportError:import import_controller_glyphs as importer
             destination = root/'.local/controller-glyphs'
-            try:source = importer.discover()
-            except (OSError,ValueError):
-                if not destination.exists():raise
+            source = importer.discover()
         elif name=='portraits':
             try:from . import fetch_portal_portraits as importer
             except ImportError:import fetch_portal_portraits as importer
@@ -417,7 +415,7 @@ def prepare_optional(root, entry, name, progress):
         def action(key):
             with redirect_stdout(sys.stderr):
                 if name=='controller-art':
-                    if not destination.exists():importer.prepare(source,destination)
+                    if not importer.current(destination):importer.prepare(source,destination)
                     manifest = json.loads((destination/'manifest.json').read_text(encoding='utf-8'))
                     if 'menu-atlas.rgba' not in manifest.get('files',{}):raise ValueError('Optional controller artwork is incomplete')
                     for filename,digest in manifest['files'].items():

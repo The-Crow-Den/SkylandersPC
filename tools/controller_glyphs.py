@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Locally imported Steam glyphs in a verified, private Trap Team font atlas.
+"""The bundled controller prompts (tools/controller_prompts) in a verified, private Trap Team font atlas.
 
 GCN addressing follows the pinned GPL-2.0-or-later provider's detile.comp.
 Only a session copy is changed. The source archive and text metrics stay intact.
@@ -348,21 +348,18 @@ def title_recipe(source,profile,mode):
     start=asset_mod.number(profile['texture_offset'],512*1024*1024,'title prompt offset')
     if profile['texture_size']!=4096 or profile['width']!=64:raise ValueError('unsupported title prompt layout')
     _,_,_,width,height=CELLS[0]
-    # A soft drop shadow down and right, as the other buttons have; the art is
-    # scaled to leave room for it.
-    small=resample(raster(mode,0),width,height,58);art=bytearray(64*64*4)
-    for y in range(64):
-        for x in range(64):
-            sx,sy=x-1,y-1;shadow=0
-            for ox,oy,weight in ((3,4,.5),(2,3,.3),(4,5,.2)):
-                tx,ty=sx-ox,sy-oy
-                if 0<=tx<58 and 0<=ty<58:shadow+=small[(ty*58+tx)*4+3]*weight
-            shadow=min(255,round(shadow*.6))
-            a=small[(sy*58+sx)*4+3] if 0<=sx<58 and 0<=sy<58 else 0
-            if not a and not shadow:continue
-            out=a+shadow*(255-a)//255;o=(y*64+x)*4
-            rgb=[(small[(sy*58+sx)*4+c]*a)//out if a else 0 for c in range(3)]
-            art[o:o+4]=bytes((*rgb,out))
+    # The button fills the texture, as the game's own one does (a margin and shadow made it
+    # look small next to the text).
+    art=raster(mode,0);bounds=[(i//4)%width for i in range(0,len(art),4) if art[i+3]>8]
+    rows=[(i//4)//width for i in range(0,len(art),4) if art[i+3]>8]
+    x0,x1,y0,y1=min(bounds),max(bounds)+1,min(rows),max(rows)+1;side=max(x1-x0,y1-y0)
+    cx,cy=(x0+x1)//2,(y0+y1)//2;x0,y0=max(0,cx-side//2),max(0,cy-side//2)
+    square=bytearray(side*side*4)
+    for y in range(side):
+        for x in range(side):
+            if x0+x<width and y0+y<height:
+                i=((y0+y)*width+x0+x)*4;square[(y*side+x)*4:(y*side+x)*4+4]=art[i:i+4]
+    art=resample(bytes(square),side,side,64)
     raw=bytearray(4096)
     for by in range(16):
         for bx in range(16):
@@ -481,3 +478,109 @@ def prepare(source_root,game_root,session,profile_path,mode,executable_sha256):
     record=build_profile(source_root,profile_path,mode,executable_sha256)
     result=asset_mod.prepare(source_root,game_root,session,record,enabled=True)
     return dict(mode=mode,coverage='shared font, animated mash prompts, tag button and title confirm button',**result)
+
+
+# Live switching: the game host keeps every prompt texture in all three styles and
+# rewrites the one the game has in memory when the controller (or the setting) changes.
+SWAP_MODES=('playstation','xbox','nintendo')
+SWAP_MAGIC=b'SKYGLYF1'
+
+
+def _versions(source,profile,transform):
+    """The decoded member holding one section, as 32 KiB blocks, in each SWAP_MODES style."""
+    try:from . import archive_blocks
+    except ImportError:import archive_blocks
+    verified=_read_blocks(source,profile)
+    member=None;plain={}
+    for block in archive_blocks.blocks(source):
+        if block['member_offset'] in verified and member is None and block['plain']==bytes(verified[block['member_offset']][1]):
+            member=block['member']
+    if member is None:raise ValueError('the prompt blocks are not in one archive member')
+    for block in archive_blocks.blocks(source):
+        if block['member']==member:plain[block['member_offset']]=bytes(block['plain'])
+    offsets={item[0]['offset']:base for base,item in verified.items()}
+    result=[plain]
+    for mode in SWAP_MODES[1:]:
+        blocks=dict(plain)
+        for chunk in transform(source,profile,mode)['chunks']:
+            blocks[offsets[chunk['offset']]]=bytes.fromhex(chunk['edits'][0]['replacement_hex'])
+        result.append(blocks)
+    return result
+
+
+def _span(blocks,start,length):
+    data=bytearray();at=start
+    while at<start+length:
+        base=at//32768*32768
+        if base not in blocks:raise ValueError('swap texture exceeds verified blocks')
+        take=min(len(blocks[base])-(at-base),start+length-at)
+        if take<=0:raise ValueError('invalid swap texture extent')
+        data+=blocks[base][at-base:at-base+take];at+=take
+    return bytes(data)
+
+
+def _changed_extent(versions,start):
+    """From `start` to just past the last byte any style changes (whole 256-byte rows)."""
+    last=start
+    for base in versions[0]:
+        if base+len(versions[0][base])<=start:continue
+        a=versions[0][base]
+        for other in versions[1:]:
+            b=other[base]
+            if a==b:continue
+            end=max(i for i in range(len(a)) if a[i]!=b[i])+1
+            last=max(last,base+end)
+    return start,(last-start+255)//256*256
+
+
+def swap_textures(source_root,profile_path,executable_sha256):
+    """[(playstation, xbox, nintendo) bytes] for each texture the prompts change,
+    each starting at the texture's first byte (where the game's image starts)."""
+    profile=json.loads(Path(profile_path).read_text(encoding='utf-8'))
+    if profile['executable_sha256']!=executable_sha256:raise ValueError('controller glyphs require the verified executable')
+    textures=[]
+    for current,transform in ([(profile,recipe)]+([(profile['shapes'],shape_recipe)] if 'shapes' in profile else [])+
+                              ([(profile['prompts'],prompt_recipe)] if 'prompts' in profile else [])+
+                              ([(profile['title'],title_recipe)] if 'title' in profile else [])):
+        relative=Path(current['asset'])
+        if relative.is_absolute() or '..' in relative.parts:raise ValueError('invalid glyph asset path')
+        source=Path(source_root)/relative
+        if source.is_symlink() or source.resolve()!=source:raise ValueError('redirected glyph source')
+        versions=_versions(source.read_bytes(),current,transform)
+        if transform is prompt_recipe:ranges=[(t['texture_offset'],t['texture_size']) for t in current['textures']]
+        elif transform is title_recipe:ranges=[(current['texture_offset'],current['texture_size'])]
+        else:ranges=[_changed_extent(versions,current['texture_offset'])]
+        for start,length in ranges:
+            copies=tuple(_span(v,start,length) for v in versions)
+            if len(set(copies))>1 and copies not in textures:textures.append(copies)
+    return textures
+
+
+def write_swap(path,textures):
+    data=bytearray(SWAP_MAGIC+struct.pack('<I',len(textures)))
+    for copies in textures:
+        data+=struct.pack('<I',len(copies[0]))
+        for copy in copies:data+=copy
+    Path(path).write_bytes(bytes(data))
+
+
+def swap_file(source_root,profile_path,executable_sha256,cache_directory):
+    """The swap file for this game build and these prompts, made once and cached
+    (building all three styles takes several seconds)."""
+    import hashlib
+    profile=Path(profile_path).read_bytes()
+    try:from . import block_texture as texture_module
+    except ImportError:import block_texture as texture_module
+    key=hashlib.sha256()
+    for part in (profile,controller_art._manifest_bytes(),Path(__file__).read_bytes(),Path(texture_module.__file__).read_bytes()):
+        key.update(hashlib.sha256(part).digest())
+    cache=Path(cache_directory);cache.mkdir(parents=True,exist_ok=True)
+    stem=Path(profile_path).stem;path=cache/f'{stem}-{key.hexdigest()[:24]}.swap'
+    if path.is_file() and path.read_bytes()[:8]==SWAP_MAGIC:
+        path.touch();return path
+    temporary=path.with_suffix('.tmp')
+    write_swap(temporary,swap_textures(source_root,profile_path,executable_sha256))
+    temporary.replace(path)
+    for old in cache.glob(f'{stem}-*.swap'):
+        if old!=path and not old.is_symlink():old.unlink(missing_ok=True)  # made for older prompts
+    return path

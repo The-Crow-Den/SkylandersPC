@@ -392,6 +392,20 @@ def fixed_frame_fallback(args, arguments):
     return False
 
 
+def keep_live_settings(path,preferences,args):
+    """Settings changed in the game without a restart (button icons) are kept for next time."""
+    try:live=json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError,ValueError):return
+    if not isinstance(live,dict) or live.get('controller_glyphs') not in ('auto','playstation','xbox','nintendo'):return
+    try:
+        saved=load_settings(preferences) or dict(resolution=args.resolution or '1080p',quality=args.quality,fullscreen=args.fullscreen,
+                                                 fps_counter=args.fps_counter,frame_limit=args.frame_limit)
+        if saved.get('controller_glyphs')!=live['controller_glyphs']:
+            save_settings(preferences,dict(saved,controller_glyphs=live['controller_glyphs']))
+    except (OSError,ValueError,TypeError) as error:
+        print(f'Button icon choice not saved: {error}',file=sys.stderr)
+
+
 def main(argv=None):
     sessions=[]
     try:
@@ -566,18 +580,18 @@ def run(argv,sessions):
         intro_profile=next((path for path in sorted((ROOT/'profiles/patches').glob('*-skip-intro.json'))
                             if json.loads(path.read_text(encoding='utf-8')).get('executable_sha256')==executable_sha256),None) if args.skip_intro else None
         glyph_mode,glyph_detection=controller_glyphs.detect() if args.controller_glyphs=='auto' else (args.controller_glyphs,'manual')
-        if glyph_mode!='playstation' and not controller_art.available():
-            # Xbox or Nintendo prompts were chosen (here or in the in-game menu):
-            # import Steam's controller artwork now instead of stopping the game.
-            print('Importing controller artwork from Steam…',flush=True)
+        glyph_supported=mod_manifest.supports(available_mods,'controller-glyphs',executable_sha256,installation.title_id)
+        if glyph_supported and not controller_art.available():
+            # The bundled prompts are prepared once; prompts can then change during play.
+            print('Preparing the controller prompts…',flush=True)
             game_prepare.prepare_optional(ROOT,entry,'controller-art',lambda value:None)
         if glyph_mode!='playstation' and not controller_art.available():
             if args.controller_glyphs!='auto':
-                print(f'{glyph_mode.title()} prompts need Steam controller artwork, which was not found on this PC; '
+                print(f'{glyph_mode.title()} prompts could not be prepared on this PC; '
                       'keeping the original prompts',file=sys.stderr,flush=True)
-            glyph_mode,glyph_detection='playstation','no imported artwork: original prompts retained'
+            glyph_mode,glyph_detection='playstation','prompts not prepared: original prompts retained'
 
-        if glyph_mode!='playstation' and not mod_manifest.supports(available_mods,'controller-glyphs',executable_sha256,installation.title_id):
+        if glyph_mode!='playstation' and not glyph_supported:
             if args.controller_glyphs!='auto':raise ValueError('Controller glyph packs are not available for this game build')
             glyph_mode,glyph_detection='playstation','unsupported build: original prompts retained'
         # Built-in mods selected by their historical flags, then --mod ids.
@@ -736,6 +750,18 @@ def run(argv,sessions):
             glyph_metadata.update(coverage='shared font, animated mash prompts and title confirm button',assets=[item['asset'] for item in recipes[-1]['assets']])
         except (OSError,ValueError,lzma.LZMAError) as error:
             parser.error(str(error))
+    env_glyph_swap=None
+    if glyph_supported and controller_art.available():
+        # All three styles of every prompt texture, so the host can switch them in play.
+        try:
+            manifest=available_mods['controller-glyphs']
+            operation=next(item for item in manifest['operations'] if item.get('handler')=='controller-glyphs' and
+                           item.get('target')==executable_sha256 and item.get('title_id',installation.title_id)==installation.title_id)
+            profile_path,_=mod_manifest.load_profile(manifest,operation['profile'],executable_sha256)
+            env_glyph_swap=str(controller_glyphs.swap_file(original_game,profile_path,executable_sha256,ROOT/'out/asset-mod-cache'))
+            glyph_metadata['live_switching']=True
+        except (OSError,ValueError,KeyError,StopIteration,mod_manifest.ModError,lzma.LZMAError) as error:
+            print(f'Controller prompts will not change during play: {error}',file=sys.stderr)
     preparation_checkpoint('glyph_recipe')
     gameplay_metadata=None
     if recipes:
@@ -770,13 +796,15 @@ def run(argv,sessions):
     for key in ('SKY_TROPHY_STORE','SKY_TROPHY_CATALOGUES','SKY_TROPHY_ICONS'):env.pop(key,None)
     if trophy_metadata.get('available'):
         env.update(SKY_TROPHY_STORE=trophy_metadata['store'],SKY_TROPHY_CATALOGUES=trophy_metadata['catalogues'],SKY_TROPHY_ICONS=trophy_metadata['icons'])
-    env.pop('SKY_CONTROLLER_GLYPH_ATLAS',None)
+    env.pop('SKY_CONTROLLER_GLYPH_ATLAS',None);env.pop('SKY_CONTROLLER_GLYPH_SWAP',None)
+    if env_glyph_swap:env['SKY_CONTROLLER_GLYPH_SWAP']=env_glyph_swap
+    env['SKY_PC_LIVE_SETTINGS']=str(session/'pc-live-settings.json')
     if controller_art.available():
         # PlayStation buttons in the PC menu are the game's own, read from its font.
         try:faces=controller_glyphs.game_faces(original_game,ROOT/'profiles/patches/trap-team-us-01.01-controller-glyphs.json')
         except (OSError,ValueError,KeyError,lzma.LZMAError):faces=None
         env['SKY_CONTROLLER_GLYPH_ATLAS']=str(controller_art.atlas_path(faces))
-    glyph_metadata['artwork_provider']='Steam client' if controller_art.available() else 'original game'
+    glyph_metadata['artwork_provider']='bundled prompts (Arks, CC BY 4.0)' if controller_art.available() else 'original game'
 
     env.pop('SKY_FIGURES_DIR',None);env.pop('SKY_PORTAL_LIBRARY',None)
     if user_data.adopted(ROOT):
@@ -956,6 +984,7 @@ def run(argv,sessions):
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(result), flush=True)
+    keep_live_settings(session/'pc-live-settings.json',preferences,args)
     request = session / 'pc-settings-request.json'
     if result['stop_reason'] == 'process-exit' and result['returncode'] == 0 and request.is_file():
         try:

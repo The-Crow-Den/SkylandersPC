@@ -11,7 +11,7 @@ from tools import controller_glyphs as glyph,asset_mod,block_texture as bt
 
 class ControllerGlyphTests(unittest.TestCase):
     def setUp(self):
-        # Synthetic cache payloads keep CI independent of Steam/proprietary art.
+        # Synthetic cache payloads keep CI independent of the prepared prompt cache.
         def image(mode,index,width,height):
             color=(20,190,70,255) if mode=='xbox' else (220,220,220,255)
             return b''.join(bytes(color if 5<=x<width-5 and 5<=y<height-5 else (0,0,0,0))
@@ -96,7 +96,7 @@ class ControllerGlyphTests(unittest.TestCase):
         texture=result[start:start+4096]
         corner=texture[glyph.block_texture.micro_tiled_offset(0,0,16):][:16]
         centre=texture[glyph.block_texture.micro_tiled_offset(8,8,16):][:16]
-        self.assertLess(corner[0],64)                   # (nearly) transparent outside the art
+        self.assertEqual(min(glyph.block_texture.decode_alpha(corner[:8])),255)  # the art, cropped to its bounds, fills the texture
         self.assertEqual(centre[:2],b'\xff\xff')       # opaque in the middle
         with self.assertRaises(ValueError):glyph.title_recipe(source,dict(profile,texture_size=8192),'xbox')
 

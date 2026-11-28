@@ -30,6 +30,25 @@ bool FilteredByModule(const SDL_Event* event, SDL_Window* window) {
     }
     return false;
 }
+
+// A pad with B at the bottom (Nintendo layout): its face buttons go by their labels, so A
+// confirms and B goes back as on that console. SDL names them by position (A is east there).
+void FaceButtonsByLabel(SDL_Event& event) {
+    if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.type != SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        return;
+    }
+    const auto type = SDL_GetGamepadTypeForID(event.gbutton.which);
+    if (SDL_GetGamepadButtonLabelForType(type, SDL_GAMEPAD_BUTTON_SOUTH) != SDL_GAMEPAD_BUTTON_LABEL_B) {
+        return;
+    }
+    switch (event.gbutton.button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: event.gbutton.button = SDL_GAMEPAD_BUTTON_EAST; break;
+    case SDL_GAMEPAD_BUTTON_EAST: event.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH; break;
+    case SDL_GAMEPAD_BUTTON_WEST: event.gbutton.button = SDL_GAMEPAD_BUTTON_NORTH; break;
+    case SDL_GAMEPAD_BUTTON_NORTH: event.gbutton.button = SDL_GAMEPAD_BUTTON_WEST; break;
+    default: break;
+    }
+}
 } // namespace
 
 extern "C" void skyrender_add_event_filter(SkyRenderEventFilter filter) {
@@ -72,6 +91,18 @@ extern "C" int skyrender_pointer_wanted(void) {
 
 extern "C" void skyrender_add_pad_filter(SkyRenderPadFilter filter) {
     AddTo(pad_filters, filter);
+}
+
+namespace {
+std::atomic<SkyRenderUploadFilter> upload_filter{nullptr};
+}
+extern "C" void skyrender_set_upload_filter(SkyRenderUploadFilter filter) {
+    upload_filter.store(filter, std::memory_order_release);
+}
+extern "C" void skyrender_filter_upload(uint64_t address, uint64_t size) {
+    if (const SkyRenderUploadFilter filter = upload_filter.load(std::memory_order_acquire)) {
+        filter(address, size);
+    }
 }
 
 extern "C" void skyrender_filter_pad(uint32_t* buttons, const uint8_t* sticks) {
@@ -258,6 +289,7 @@ bool WindowSDL::PollEvents() {
     const bool pointer = skyrender_pointer_wanted() != 0;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        FaceButtonsByLabel(event);
         if (FilteredByModule(&event, window)) {
             continue;
         }

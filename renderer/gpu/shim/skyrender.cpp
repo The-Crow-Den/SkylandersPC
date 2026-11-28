@@ -246,6 +246,12 @@ static void StartProfileWriter() {
 }
 #endif
 
+extern "C" void skyrender_invalidate_images(uint64_t address, uint64_t size) {
+    if (auto* rasterizer = Core::Memory::Instance()->GetRasterizer(); rasterizer && size) {
+        rasterizer->InvalidateImages(address, size);
+    }
+}
+
 extern "C" int skyrender_init(const SkyRenderConfig* config) {
     SkySettings::Load();
     // What the translator knows about this game (games/), before anything asks for it.

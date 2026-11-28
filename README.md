@@ -100,8 +100,10 @@ copy is left where it was.
   fullscreen, and a 30 or 60 FPS cap or an automatic mode that keeps cutscenes
   at 30 and gameplay at 60.
 - **Controller prompts**: Xbox or Nintendo buttons in the game's own prompts,
-  including the animated ones, chosen automatically for the controller in use.
-  PlayStation controllers keep the game's original prompts.
+  including the animated ones. They follow the controller in use and change
+  straight away when you switch controllers or pick another style in the PC menu.
+  PlayStation controllers keep the game's original prompts. On a Nintendo
+  controller the face buttons go by their labels, so A confirms and B goes back.
 - **Skylanders Manager**: the collection in the launcher, with level, XP, gold
   and nicknames you can edit and a backup before every change.
 - **Optional mods** (Trap Team US 01.01), each with its own switches: *No Trap
@@ -164,8 +166,10 @@ Unknown system calls are reported, never answered with a fake success.
   portal frame format the Xbox 360 portal support follows.
 - Mew00, SuperSamus and Winner Nombre: the Wii U Trap Team FPS graphics pack, whose delta-time
   clamp change the `60-delta` patch adapts.
-- Valve's Steam client: the Xbox and Nintendo button artwork used for the game's prompts. It is
-  imported from your own Steam installation on your machine, restyled locally, and never shipped.
+- UI Elements: [XBOX BUTTONS](https://arks.itch.io/xbox-buttons) by Mikkel Julian 'Arks'
+  Petersen ([Arks @ScissorMarks](https://twitter.com/ScissorMarks), https://arks.itch.io): the
+  Xbox and Nintendo controller prompts, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  modified (see [tools/controller_prompts/NOTICE.md](tools/controller_prompts/NOTICE.md)).
 - Dear ImGui, SDL3, Qt/PyQt6, Lucide icons, the Montserrat font and the other libraries listed
   in the [third-party notices](THIRD_PARTY_NOTICES.md).
 

@@ -91,6 +91,14 @@ bool Rasterizer::InvalidateMemory(VAddr addr, u64 size, bool assume_locks) {
     return true;
 }
 
+void Rasterizer::InvalidateImages(VAddr addr, u64 size) {
+    DrainDrawPipe();
+    if (IsMapped(addr, size)) {
+        buffer_cache.InvalidateMemory(addr, size, false);
+    }
+    texture_cache.InvalidateMemory(addr, size);
+}
+
 void Rasterizer::NoteAssetWrite(VAddr addr, u64 size) {
     buffer_cache.NoteAssetWrite(addr, size);
     InvalidateAfterWrite(addr, size);

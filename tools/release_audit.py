@@ -32,7 +32,10 @@ REVIEWED_BINARY={'renderer/gpu/third_party/fonts/DejaVuSans.ttf', # Bitstream Ve
                  # see tools/launcher_art/NOTICE.md.
                  'tools/launcher_art/swap-force-logo.png','tools/launcher_art/trap-team-logo-cutout.png',
                  'tools/launcher_art/superchargers-logo.png','tools/launcher_art/imaginators-logo.png',
-                 'tools/launcher_art/app-icon.png','tools/launcher_art/app-icon.ico'}  # The launcher and AppImage icon.
+                 'tools/launcher_art/app-icon.png','tools/launcher_art/app-icon.ico',  # The launcher and AppImage icon.
+                 # Controller prompts: Arks' "XBOX BUTTONS" UI elements, CC BY 4.0, modified;
+                 # see tools/controller_prompts/NOTICE.md.
+                 *(f'tools/controller_prompts/{mode}-{index}.png' for mode in ('xbox','nintendo') for index in range(10))}
 SUBMODULES={'renderer/gpu/third_party/imgui','renderer/third_party/LibAtrac9'}
 # Literal mod payloads the project owner reviewed and chose to publish (2026-11-08).
 # The 01.00 file carries the same edits as the reviewed 01.01 one (its archives are shared).

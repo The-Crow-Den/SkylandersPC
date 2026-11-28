@@ -187,8 +187,8 @@ class PreparationTests(unittest.TestCase):
     def test_optional_artwork_cache_has_independent_skippable_markers(self):
         self.run_prepare();destination=self.root/'.local/controller-glyphs';destination.mkdir()
         atlas=destination/'menu-atlas.rgba';atlas.write_bytes(b'synthetic cached artwork')
-        (destination/'manifest.json').write_text(json.dumps({'files':{'menu-atlas.rgba':prepare.file_hash(atlas)}}), encoding='utf-8')
-        source=self.root/'steam';source.mkdir()
+        (destination/'manifest.json').write_text(json.dumps({'provider':'SkylandersPC bundled prompts','files':{'menu-atlas.rgba':prepare.file_hash(atlas)}}), encoding='utf-8')
+        source=self.root/'prompts';source.mkdir()
         with patch('tools.import_controller_glyphs.discover',return_value=source):
             events=[];prepare.prepare_optional(self.root,self.entry,'controller-art',events.append)
             self.assertEqual(events[-1]['state'],'complete')

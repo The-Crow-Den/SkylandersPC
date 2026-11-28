@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The texture cache: uploads of images the guest (or the GPU, through buffers) changed.
+#include "skyrender.h"
 #include <cstring>
 #include "textures/texture_cache.h"
 
@@ -140,6 +141,8 @@ void TextureCache::RefreshImage(Image& image) {
     const u32 layers = info.resources.layers;
     const u32 levels = info.resources.levels;
     NoteRefresh(image);
+    // A module may rewrite the bytes first (the host's live controller prompts).
+    skyrender_filter_upload(info.guest_address, info.guest_size);
     DumpUpload(image);
     SkyStats::image_upload_bytes.fetch_add(info.guest_size, std::memory_order_relaxed);
 

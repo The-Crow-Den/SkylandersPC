@@ -12,7 +12,7 @@ except ImportError:
 CONTROLLED = {
     'nightmare': 'Turned on by “Nightmare available by default” in Tweaks.',
     'level-events': 'Turned on by the 60 FPS mod or “Record level events” in Performance.',
-    'controller-glyphs': 'Follows the controller in use when Steam controller artwork has been imported.',
+    'controller-glyphs': 'Xbox or Nintendo button prompts that follow the controller in use.',
 }
 
 

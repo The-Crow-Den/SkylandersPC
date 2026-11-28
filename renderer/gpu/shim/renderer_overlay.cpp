@@ -213,6 +213,7 @@ extern "C" int sky_controller_family(int) __attribute__((weak));
 extern "C" int sky_pc_controller_layout() __attribute__((weak));
 extern "C" int sky_pc_controller_glyphs() __attribute__((weak));
 extern "C" int sky_pc_set_controller_glyphs(int) __attribute__((weak));
+extern "C" const char* sky_active_controller_glyphs() __attribute__((weak));
 extern "C" int sky_pc_set_controller_layout(int) __attribute__((weak));
 extern "C" const char* sky_portal_creation_name(int) __attribute__((weak));
 extern "C" int sky_portal_action(int,int) __attribute__((weak));
@@ -450,9 +451,9 @@ void PcMenu() {
             if(sky_pc_controller_glyphs && sky_pc_set_controller_glyphs) {
                 int style=sky_pc_controller_glyphs();
                 if(ImGui::Combo("Button glyphs",&style,"Automatic\0PlayStation\0Xbox\0Nintendo\0"))sky_pc_set_controller_glyphs(style);
-                const auto* active=std::getenv("SKY_ACTIVE_CONTROLLER_GLYPHS");
+                const auto* active=sky_active_controller_glyphs?sky_active_controller_glyphs():std::getenv("SKY_ACTIVE_CONTROLLER_GLYPHS");
                 ImGui::Text("Game glyph pack: %s",active?active:"playstation");
-                ImGui::TextWrapped("Apply settings and restart to change the shared in-game font. Automatic uses the first mapped controller at launch. Mixed controllers share that font.");
+                ImGui::TextWrapped("Button icons change right away. Automatic follows player 1's controller.");
                 ImGui::Spacing();
             }
             if(sky_controller_family)for(int player=0;player<2;++player) {

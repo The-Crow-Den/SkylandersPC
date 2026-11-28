@@ -16,6 +16,7 @@ Upstream source headers and additional nested notices remain authoritative.
 | LibAtrac9 | MIT | Audio codec compiled into native host |
 | Dear ImGui | MIT | In-game PC menu, with project modifications in provider patch |
 | DejaVu / Bitstream Vera / Arev | Full DejaVu notice | Embedded provider menu font; retain all supplied font notices |
+| XBOX BUTTONS UI elements by Mikkel Julian 'Arks' Petersen (Arks @ScissorMarks, https://arks.itch.io/xbox-buttons) | CC BY 4.0, `tools/controller_prompts/CC-BY-4.0.txt` | Xbox and Nintendo controller prompts in `tools/controller_prompts/`; modified (see its `NOTICE.md`) |
 | Montserrat ExtraBold (The Montserrat Project Authors) | SIL OFL 1.1, `tools/fonts/Montserrat-OFL.txt` | Launcher heading font; unmodified |
 | sirit | BSD-3-Clause | SPIR-V emitter |
 | SPIRV-Headers / Vulkan-Headers | Retained Khronos notices, MIT / Apache-2.0 as applicable | Graphics build inputs |

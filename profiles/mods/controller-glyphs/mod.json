@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "SkylandersPC contributors",
   "licence": "GPL-3.0-or-later",
-  "description": "Redraws PlayStation button prompts with Xbox or Nintendo glyphs from locally imported Steam artwork.",
+  "description": "Redraws PlayStation button prompts with Xbox or Nintendo buttons (UI elements by Arks, CC BY 4.0) that follow the controller in use.",
   "targets": [
     {
       "title_id": "CUSA00626",

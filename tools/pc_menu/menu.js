@@ -311,7 +311,7 @@
   root.querySelector('[data-create-figure]').onclick=()=>{const choice=Number(root.querySelector('#trap-create-character').value);if(Number.isInteger(choice)&&choice>=0){send('portal',ui.slot===3?10:5,choice);root.querySelector('.figure-creator').hidden=true;}};
   search.oninput=()=>{figures();icon();};
   root.querySelectorAll('.settings-panel input,.settings-panel select').forEach(node=>node.addEventListener('change',()=>ui.dirty=true));
-  root.querySelector('#trap-demo-glyphs').addEventListener('change',()=>root.querySelector('[data-settings-message]').textContent='Button icons change in the game and this menu after Apply settings and restart.');
+  root.querySelector('#trap-demo-glyphs').addEventListener('change',event=>{send('glyphs',event.target.selectedIndex);root.querySelector('[data-settings-message]').textContent='Button icons changed.';});
   root.querySelector('#trap-demo-fps').onchange=event=>{ui.dirty=true;send('fps',event.target.selectedIndex);};
   root.querySelector('#trap-demo-audio').oninput=event=>{ui.dirty=true;root.querySelector('[data-volume]').textContent=event.target.value+'%';send('volume',event.target.value);};
   root.querySelector('#trap-demo-counter').onchange=event=>send('counter',Number(event.target.checked));

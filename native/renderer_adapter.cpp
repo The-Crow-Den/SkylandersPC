@@ -51,6 +51,8 @@ bool overlay_captures_input() { return skyrender_overlay_captures_input() != 0; 
 bool has_menu_toggle() { return skyrender_pc_menu_toggle != nullptr; }
 void toggle_menu() { if (skyrender_pc_menu_toggle) skyrender_pc_menu_toggle(); }
 void add_event_filter(EventFilter filter) { skyrender_add_event_filter(filter); }
+void set_upload_filter(UploadFilter filter) { skyrender_set_upload_filter(filter); }
+void invalidate_images(std::uint64_t address, std::uint64_t size) { skyrender_invalidate_images(address, size); }
 std::uint32_t draw_init_default_hardware_state(std::uint32_t* command_buffer, std::uint32_t size) {
     return SkyGnm::sceGnmDrawInitDefaultHardwareState(command_buffer, size);
 }

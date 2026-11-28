@@ -141,7 +141,16 @@ extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_con
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_controller_glyphs() {return SkyPc::controller_glyphs.load();}
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_controller_glyphs(int value) {
     if(value<0 || value>3)return 0;
-    SkyPc::controller_glyphs.store(value);return 1;
+    if(SkyPc::controller_glyphs.exchange(value)==value)return 1;
+    // The icons change in play; the launcher keeps the choice when the game closes.
+    if(const auto* path=std::getenv("SKY_PC_LIVE_SETTINGS")) {
+        const std::string temporary=std::string(path)+".tmp";
+        if(auto* file=std::fopen(temporary.c_str(),"w")) {
+            const bool wrote=std::fprintf(file,"{\"controller_glyphs\":\"%s\"}\n",std::array<const char*,4>{"auto","playstation","xbox","nintendo"}[value])>0;
+            if(std::fclose(file)!=0||!wrote||std::rename(temporary.c_str(),path))std::remove(temporary.c_str());
+        }
+    }
+    return 1;
 }
 // The UI sends only fixed-choice integers. The launcher validates the resulting
 // request again and applies it to a fresh, private session after orderly exit.
