@@ -136,7 +136,7 @@ FITTED=(4,5,8,9)
 # View (touchpad) and Menu (Options pill with its OPTIONS label) become round
 # buttons like Xbox's and Nintendo's; everything else in those cells is keyed out.
 ROUND=(8,9)
-ROUND_FILL=(14,20,27)  # controller_art.BUTTON, so every button shares one colour
+ROUND_FILL=controller_art.BUTTON  # every button shares one colour
 
 
 def disc(width,height):
@@ -174,8 +174,9 @@ def button_shape(original,width,height):
     return inside
 
 
-def fitted(art,width,height,inside,margin=0.2):
-    """Scale the artwork's visible part uniformly into the outline's bounds, centred,
+def fitted(art,width,height,inside,margin=0.0):
+    """Scale the artwork's visible part uniformly into the outline's bounds, centred
+    (the art is a whole button, so it fills them; a margin left a dark ring),
     by area averaging with premultiplied alpha. Pure Python: no imaging dependency."""
     rows=[y for y in range(height) if any(inside[y])];cols=[x for x in range(width) if any(inside[y][x] for y in rows)]
     if not rows:return bytes(width*height*4)
@@ -239,14 +240,14 @@ def recipe(source,profile,mode):
         else:
             inside=[[min(original[(y*width+x)*4:(y*width+x)*4+3])<235 for x in range(width)] for y in range(height)]
         # Keep the original (opaque) alpha byte. Inside the button the artwork goes
-        # over a dark fill; outside it over the original colour, normally KEY, so
+        # over the button colour; outside it over the original colour, normally KEY, so
         # transparent artwork stays transparent (writing black there showed as black).
         for i,(modified,at) in enumerate(places):
             y,x=divmod(i,width);alpha=pixels[i*4+3]
             if index in ROUND and not inside[y][x]:
                 modified[at:at+3]=bytes(KEY);continue  # e.g. removes the OPTIONS label
             if index in FITTED and not inside[y][x]:continue
-            fill=ROUND_FILL if index in ROUND else (0,0,0)
+            fill=ROUND_FILL  # edges blend into the button colour, not a black ring
             for channel in range(3):
                 base=fill[channel] if inside[y][x] else modified[at+channel]
                 modified[at+channel]=(pixels[i*4+channel]*alpha+base*(255-alpha)+127)//255
