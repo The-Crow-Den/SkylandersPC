@@ -48,7 +48,27 @@ inline std::atomic<int> controller_glyphs{[] {
     const auto* value=std::getenv("SKY_CONTROLLER_GLYPHS");
     return !value?0:!std::strcmp(value,"playstation")?1:!std::strcmp(value,"xbox")?2:!std::strcmp(value,"nintendo")?3:0;
 }()};
+inline std::atomic<bool> fullscreen{[] {
+    const auto* value=std::getenv("SKY_FULLSCREEN");
+    return value && !std::strcmp(value,"1");
+}()};
 inline std::mutex frame_policy_mutex;
+// Settings changed in play (no restart needed) are written for the launcher, which keeps
+// them for the next launch (run_session.keep_live_settings).
+inline void write_live() {
+    static std::mutex mutex;
+    const auto* path=std::getenv("SKY_PC_LIVE_SETTINGS");
+    if(!path)return;
+    std::lock_guard guard(mutex);
+    const std::string temporary=std::string(path)+".tmp";
+    auto* file=std::fopen(temporary.c_str(),"w");
+    if(!file)return;
+    const bool wrote=std::fprintf(file,
+        "{\"fullscreen\":%s,\"fps_counter\":%s,\"frame_limit\":%d,\"frame_policy\":\"%s\",\"portal_volume\":%d,\"controller_glyphs\":\"%s\"}\n",
+        fullscreen.load()?"true":"false",show_fps.load()?"true":"false",manual_limit.load(),automatic.load()?"auto":"manual",
+        sky_portal_volume?sky_portal_volume():30,std::array<const char*,4>{"auto","playstation","xbox","nintendo"}[controller_glyphs.load()])>0;
+    if(std::fclose(file)!=0||!wrote||std::rename(temporary.c_str(),path))std::remove(temporary.c_str());
+}
 // The display's refresh period (0: unknown), set once the game window exists.
 inline std::atomic<long long> display_refresh_ns{0};
 // The frame period for `fps`: a whole number of display refreshes when the refresh rate is known,
@@ -95,7 +115,15 @@ inline void pace() {
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_fps_counter() {return SkyPc::show_fps.load()?1:0;}
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_fps_counter(int enabled) {
     if(enabled!=0 && enabled!=1)return 0;
-    SkyPc::show_fps.store(enabled!=0);return 1;
+    if(SkyPc::show_fps.exchange(enabled!=0)!=(enabled!=0))SkyPc::write_live();
+    return 1;
+}
+extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_fullscreen() {return SkyPc::fullscreen.load()?1:0;}
+// Records the choice; the host's window thread switches the window (gpu_backend.cpp).
+extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_fullscreen(int enabled) {
+    if(enabled!=0 && enabled!=1)return 0;
+    if(SkyPc::fullscreen.exchange(enabled!=0)!=(enabled!=0))SkyPc::write_live();
+    return 1;
 }
 extern "C" __attribute__((used,visibility("default"))) inline void sky_pc_report_frame_time(float milliseconds) {
     if(milliseconds>0.0f && milliseconds<1000.0f)SkyPc::frame_time_ms.store(milliseconds,std::memory_order_relaxed);
@@ -118,6 +146,7 @@ extern "C" __attribute__((used,visibility("default"))) inline void sky_pc_set_fr
         SkyPc::automatic.store(false);
         SkyPc::manual_limit.store(fps);
         SkyPc::apply_frame_limit(fps);
+        SkyPc::write_live();
     }
 }
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_auto_available() {return SkyPc::automatic_available();}
@@ -131,6 +160,7 @@ extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_fra
     const int manual=SkyPc::manual_limit.load();
     SkyPc::apply_frame_limit(automatic?30:manual);
     std::printf("{\"event\":\"pc-frame-policy\",\"mode\":\"%s\"}\n",automatic?"auto":"manual");
+    SkyPc::write_live();
     return 1;
 }
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_controller_layout() {return SkyPc::controller_layout.load();}
@@ -142,14 +172,7 @@ extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_control
 extern "C" __attribute__((used,visibility("default"))) inline int sky_pc_set_controller_glyphs(int value) {
     if(value<0 || value>3)return 0;
     if(SkyPc::controller_glyphs.exchange(value)==value)return 1;
-    // The icons change in play; the launcher keeps the choice when the game closes.
-    if(const auto* path=std::getenv("SKY_PC_LIVE_SETTINGS")) {
-        const std::string temporary=std::string(path)+".tmp";
-        if(auto* file=std::fopen(temporary.c_str(),"w")) {
-            const bool wrote=std::fprintf(file,"{\"controller_glyphs\":\"%s\"}\n",std::array<const char*,4>{"auto","playstation","xbox","nintendo"}[value])>0;
-            if(std::fclose(file)!=0||!wrote||std::rename(temporary.c_str(),path))std::remove(temporary.c_str());
-        }
-    }
+    SkyPc::write_live();
     return 1;
 }
 // The UI sends only fixed-choice integers. The launcher validates the resulting

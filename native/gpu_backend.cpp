@@ -160,7 +160,7 @@ std::atomic<int> portal_volume{50};
 SDL_AudioStream* portal_audio_stream=nullptr;
 std::mutex portal_audio_mutex;
 extern "C" int sky_portal_volume(){return portal_volume.load();}
-extern "C" void sky_portal_set_volume(int value){if(value>=0&&value<=100)portal_volume=value;}
+extern "C" void sky_portal_set_volume(int value){if(value>=0&&value<=100&&portal_volume.exchange(value)!=value)SkyPc::write_live();}
 void portal_speaker(const unsigned char* bytes,std::size_t size) {
     if(size!=64 || !bytes)return;
     std::lock_guard guard(portal_audio_mutex);
@@ -352,6 +352,7 @@ int keyboard_event(const void* raw_event, void* raw_window) {
         else if(event.user.code==20){if(Renderer::overlay_captures_input())Renderer::toggle_menu();}
         else if(event.user.code==21){SDL_Event quit{};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);}
         else if(event.user.code==22)minimize_game_window(static_cast<SDL_Window*>(raw_window));
+        else if(event.user.code==23)SDL_SetWindowFullscreen(static_cast<SDL_Window*>(raw_window),index!=0); // PC menu, in play
         return 1;
     }
     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.scancode == SDL_SCANCODE_F10) {

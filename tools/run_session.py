@@ -21,7 +21,7 @@ try:
     from .overlay_session import html_overlay
     from . import host_process
     from .resolution import PRESETS, SHADOWS, prepare_resolution, prepare_assets, parse_aspect, render_size, guest_size
-    from .pc_settings import QUALITY, load_settings, save_settings
+    from .pc_settings import QUALITY, load_settings, save_settings, validate_settings
     from . import level_events_mod, trophy_store
     from . import mod_manifest
     from . import portal_devices
@@ -30,7 +30,7 @@ except ImportError:
     from overlay_session import html_overlay
     import host_process
     from resolution import PRESETS, SHADOWS, prepare_resolution, prepare_assets, parse_aspect, render_size, guest_size
-    from pc_settings import QUALITY, load_settings, save_settings
+    from pc_settings import QUALITY, load_settings, save_settings, validate_settings
     import level_events_mod, trophy_store
     import mod_manifest
     import portal_devices
@@ -392,18 +392,23 @@ def fixed_frame_fallback(args, arguments):
     return False
 
 
+LIVE_SETTINGS=('fullscreen','fps_counter','frame_limit','frame_policy','portal_volume','controller_glyphs')
+
+
 def keep_live_settings(path,preferences,args):
-    """Settings changed in the game without a restart (button icons) are kept for next time."""
+    """Settings changed in the game without a restart (fullscreen, FPS counter, frame rate,
+    portal volume, button icons) are kept for next time."""
     try:live=json.loads(Path(path).read_text(encoding='utf-8'))
     except (OSError,ValueError):return
-    if not isinstance(live,dict) or live.get('controller_glyphs') not in ('auto','playstation','xbox','nintendo'):return
+    if not isinstance(live,dict):return
     try:
         saved=load_settings(preferences) or dict(resolution=args.resolution or '1080p',quality=args.quality,fullscreen=args.fullscreen,
                                                  fps_counter=args.fps_counter,frame_limit=args.frame_limit)
-        if saved.get('controller_glyphs')!=live['controller_glyphs']:
-            save_settings(preferences,dict(saved,controller_glyphs=live['controller_glyphs']))
+        merged=dict(saved,**{key:live[key] for key in LIVE_SETTINGS if key in live})
+        merged=validate_settings(merged)
+        if merged!=saved:save_settings(preferences,merged)
     except (OSError,ValueError,TypeError) as error:
-        print(f'Button icon choice not saved: {error}',file=sys.stderr)
+        print(f'Settings changed in the game not saved: {error}',file=sys.stderr)
 
 
 def main(argv=None):

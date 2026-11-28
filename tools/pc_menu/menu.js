@@ -197,8 +197,11 @@
     if(focused){const match=[...root.querySelectorAll('button')].find(node=>node.getAttribute('aria-label')===focused);if(match){match.focus({preventScroll:true});mark(match);}}
   }
   function initializeSettings(settings){
-    if(ui.dirty)return;
-    for(const [id,key] of [['trap-demo-res','resolution'],['trap-demo-quality','quality'],['trap-demo-fps','framePolicy'],['trap-demo-glyphs','glyphs']])root.querySelector('#'+id).selectedIndex=settings[key]??0;
+    // A resolution or quality choice waiting for its restart is kept; the rest follows the game.
+    for(const [id,key] of [['trap-demo-res','resolution'],['trap-demo-quality','quality'],['trap-demo-fps','framePolicy'],['trap-demo-glyphs','glyphs']]){
+      if(ui.dirty&&(key==='resolution'||key==='quality'))continue;
+      const node=root.querySelector('#'+id);if(document.activeElement!==node)node.selectedIndex=settings[key]??0;
+    }
     root.querySelector('#trap-demo-fullscreen').checked=!!settings.fullscreen;root.querySelector('#trap-demo-counter').checked=!!settings.counter;root.querySelector('#trap-demo-audio').value=String(settings.volume??50);root.querySelector('[data-volume]').textContent=(settings.volume??50)+'%';
   }
   function receive(text){
@@ -310,11 +313,14 @@
   root.querySelector('[data-import]').onclick=()=>bridge?.importFigure(ui.slot===3?1:0);
   root.querySelector('[data-create-figure]').onclick=()=>{const choice=Number(root.querySelector('#trap-create-character').value);if(Number.isInteger(choice)&&choice>=0){send('portal',ui.slot===3?10:5,choice);root.querySelector('.figure-creator').hidden=true;}};
   search.oninput=()=>{figures();icon();};
-  root.querySelectorAll('.settings-panel input,.settings-panel select').forEach(node=>node.addEventListener('change',()=>ui.dirty=true));
-  root.querySelector('#trap-demo-glyphs').addEventListener('change',event=>{send('glyphs',event.target.selectedIndex);root.querySelector('[data-settings-message]').textContent='Button icons changed.';});
-  root.querySelector('#trap-demo-fps').onchange=event=>{ui.dirty=true;send('fps',event.target.selectedIndex);};
-  root.querySelector('#trap-demo-audio').oninput=event=>{ui.dirty=true;root.querySelector('[data-volume]').textContent=event.target.value+'%';send('volume',event.target.value);};
+  // Everything applies straight away except resolution and shadow quality, which the game is
+  // built at when it starts: changing either offers a restart.
+  for(const id of ['trap-demo-res','trap-demo-quality'])root.querySelector('#'+id).addEventListener('change',()=>{ui.dirty=true;root.querySelector('[data-apply]').hidden=false;});
+  root.querySelector('#trap-demo-glyphs').addEventListener('change',event=>send('glyphs',event.target.selectedIndex));
+  root.querySelector('#trap-demo-fps').onchange=event=>send('fps',event.target.selectedIndex);
+  root.querySelector('#trap-demo-audio').oninput=event=>{root.querySelector('[data-volume]').textContent=event.target.value+'%';send('volume',event.target.value);};
   root.querySelector('#trap-demo-counter').onchange=event=>send('counter',Number(event.target.checked));
+  root.querySelector('#trap-demo-fullscreen').onchange=event=>send('fullscreen',Number(event.target.checked));
   root.querySelector('[data-apply]').onclick=()=>send('settings',root.querySelector('#trap-demo-res').selectedIndex,root.querySelector('#trap-demo-quality').selectedIndex,Number(root.querySelector('#trap-demo-fullscreen').checked),Number(root.querySelector('#trap-demo-counter').checked),0,root.querySelector('#trap-demo-glyphs').selectedIndex);
   document.addEventListener('keydown',event=>{
     if(selectPopup&&['ArrowUp','ArrowDown','Enter','Escape','Tab'].includes(event.key)){
