@@ -427,8 +427,8 @@ def run(argv,sessions):
     parser.add_argument('--allow-figure-writes', action=argparse.BooleanOptionalAction, default=False,
                         help='let the game save progress to figures on a physical portal; each figure is backed up first')
     parser.add_argument('--trophy-config',type=Path,help='private shadPS4 config or trophy-key file; never copied into logs')
-    parser.add_argument('--pc-menu',choices=('web','native'),default='web',
-                        help='HTML PC menu inside the game window (default), with a native fallback when WebEngine is unavailable')
+    parser.add_argument('--pc-menu',choices=('web',),default='web',
+                        help='the HTML PC menu inside the game window (the only one)')
     parser.add_argument('--save-root', type=Path, help='explicit save directory; overrides the selected play profile')
     parser.add_argument('--save-backups',action=argparse.BooleanOptionalAction,default=True,
                         help='verified rotating save snapshots before launch and after normal exit')

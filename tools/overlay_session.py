@@ -66,7 +66,7 @@ def html_overlay(directory,root,environment):
         return
     directory=Path(directory).absolute();root=Path(root).absolute();runtime=dict(environment);process=None
     embedded=environment.get('SKY_PC_MENU_EMBEDDED','1')=='1'
-    status={'requested':'web','active':'native','presentation':'embedded' if embedded else 'desktop'}
+    status={'requested':'web','active':'none','presentation':'embedded' if embedded else 'desktop'}
     try:
         python=overlay_python(environment)
         private=host_process.private_directory(directory/'pc-overlay')
@@ -86,14 +86,16 @@ def html_overlay(directory,root,environment):
             command=[python,str(root/'tools/pc_overlay.py'),'--directory',str(private)]
             if embedded:command.append('--embedded')
             process=subprocess.Popen(command,cwd=root,env=ui_env,stdout=output,stderr=subprocess.STDOUT,**host_process.group_options())
+        # The game uses the menu as soon as the helper is running: its first start can take
+        # longer than this wait (Qt WebEngine on Windows), and there is no other menu.
         deadline=time.monotonic()+12
         while process.poll() is None and time.monotonic()<deadline:
-            if (private/'ready').is_file() and (private/'heartbeat').is_file():
-                runtime['SKY_PC_OVERLAY_DIR']=str(private)
-                runtime['SKY_PC_MENU_EMBEDDED']='1' if embedded else '0'
-                status['active']='web';break
+            if (private/'ready').is_file() and (private/'heartbeat').is_file():break
             time.sleep(0.05)
-        if status['active']!='web':raise RuntimeError('HTML overlay did not become ready; using native menu')
+        if process.poll() is not None:raise RuntimeError('the HTML menu helper stopped; see pc-overlay.log')
+        runtime['SKY_PC_OVERLAY_DIR']=str(private)
+        runtime['SKY_PC_MENU_EMBEDDED']='1' if embedded else '0'
+        status['active']='web' if (private/'ready').is_file() else 'starting'
     except (ImportError,ModuleNotFoundError,OSError,RuntimeError) as error:
         status['error']=str(error);print('PC menu:',error,file=sys.stderr,flush=True)
     (directory/'pc-overlay-status.json').write_text(json.dumps(status,indent=2)+'\n', encoding='utf-8')

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The optional HTML overlay falls back to the host's own menu (synthetic; no game or display)."""
+"""The HTML PC menu helper and its session environment (synthetic; no game or display)."""
 import json
 from pathlib import Path
 import tempfile
@@ -17,7 +17,7 @@ class OverlaySessionTests(unittest.TestCase):
                 self.assertEqual(runtime, environment)
             self.assertFalse((Path(temp) / 'pc-overlay-status.json').exists())
 
-    def test_missing_webengine_falls_back_to_native_menu(self):
+    def test_missing_webengine_leaves_no_menu(self):
         with tempfile.TemporaryDirectory() as temp, \
                 patch.object(overlay_session.importlib.util, 'find_spec', return_value=None), \
                 patch.object(overlay_session.shutil, 'which', return_value=None), \
@@ -26,7 +26,24 @@ class OverlaySessionTests(unittest.TestCase):
                 self.assertNotIn('SKY_PC_OVERLAY_DIR', runtime)
             popen.assert_not_called()
             status = json.loads((Path(temp) / 'pc-overlay-status.json').read_text(encoding='utf-8'))
-            self.assertEqual((status['requested'], status['active']), ('web', 'native'))
+            self.assertEqual((status['requested'], status['active']), ('web', 'none'))
+
+    def test_slow_helper_is_still_used(self):
+        # Qt WebEngine's first start can outlast the wait (Windows): the game still gets
+        # the menu, which it uses once the helper is running; there is no other menu.
+        clock = iter(range(0, 1000, 5))
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(overlay_session, 'overlay_python', return_value='python'), \
+                patch.object(overlay_session.time, 'monotonic', side_effect=lambda: next(clock)), \
+                patch.object(overlay_session.time, 'sleep'), \
+                patch.object(overlay_session.host_process, 'stop_group'), \
+                patch.object(overlay_session.subprocess, 'Popen') as popen:
+            popen.return_value.poll.return_value = None
+            with overlay_session.html_overlay(temp, temp, {'SKY_PC_WEB_MENU': '1'}) as runtime:
+                self.assertIn('SKY_PC_OVERLAY_DIR', runtime)
+                self.assertEqual(runtime['SKY_PC_MENU_EMBEDDED'], '1')
+            status = json.loads((Path(temp) / 'pc-overlay-status.json').read_text(encoding='utf-8'))
+            self.assertEqual(status['active'], 'starting')
 
     def test_trimmed_launcher_uses_available_system_webengine(self):
         with patch.object(overlay_session.importlib.util,'find_spec',return_value=None), \
