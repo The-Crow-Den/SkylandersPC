@@ -27,6 +27,27 @@ def system_python_environment(environment):
     return result
 
 
+def sandbox_supported(program):
+    """Whether Chromium's sandbox can start the menu's web process from this program's drive.
+
+    On Windows it cannot from a drive that is not NTFS (exFAT, FAT32, USB sticks, WinBtrfs):
+    QtWebEngineProcess.exe fails with 0xc0000022 and the menu never opens. There the helper
+    runs without the sandbox; it only loads the bundled menu (pc_overlay.py blocks other URLs)."""
+    if os.name!='nt':
+        return True
+    try:
+        import ctypes
+        kernel=ctypes.windll.kernel32
+        volume=ctypes.create_unicode_buffer(1024);name=ctypes.create_unicode_buffer(64)
+        if not kernel.GetVolumePathNameW(str(Path(program).resolve()),volume,len(volume)):
+            return False
+        if not kernel.GetVolumeInformationW(volume,None,0,None,None,None,name,len(name)):
+            return False
+        return name.value.upper()=='NTFS'
+    except (OSError,AttributeError,ValueError):
+        return False
+
+
 def overlay_python(environment):
     """Use installed WebEngine when the small launcher image omits it."""
     try:
@@ -80,10 +101,7 @@ def html_overlay(directory,root,environment):
         # leaving only the renderer's fallback menu.
         flags=ui_env.get('QTWEBENGINE_CHROMIUM_FLAGS','').split()
         ui_env['QTWEBENGINE_CHROMIUM_FLAGS']=' '.join(flags+[flag for flag in ('--disable-gpu','--disable-gpu-compositing') if flag not in flags])
-        # Chromium's sandboxed renderer cannot start from a non-NTFS Windows drive (exFAT, USB,
-        # WinBtrfs: 0xc0000022) and needs user namespaces on Linux, and then the menu never
-        # opens. The page is the bundled local menu only (pc_overlay.py blocks other URLs).
-        ui_env['QTWEBENGINE_DISABLE_SANDBOX']='1'
+        if not sandbox_supported(python):ui_env['QTWEBENGINE_DISABLE_SANDBOX']='1'
         ui_env['QT_QUICK_BACKEND']='software'
         if ui_env.get('SDL_VIDEO_DRIVER')=='x11':ui_env.setdefault('QT_QPA_PLATFORM','xcb')
         with (directory/'pc-overlay.log').open('x', encoding='utf-8') as output:

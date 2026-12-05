@@ -45,6 +45,24 @@ class OverlaySessionTests(unittest.TestCase):
             status = json.loads((Path(temp) / 'pc-overlay-status.json').read_text(encoding='utf-8'))
             self.assertEqual(status['active'], 'starting')
 
+    def test_sandbox_stays_on_outside_windows(self):
+        with patch.object(overlay_session.os, 'name', 'posix'):
+            self.assertTrue(overlay_session.sandbox_supported('/bundle/python3'))
+
+    def test_slow_helper_keeps_sandbox_where_supported(self):
+        for supported in (True, False):
+            with tempfile.TemporaryDirectory() as temporary, \
+                    patch.object(overlay_session, 'overlay_python', return_value='python'), \
+                    patch.object(overlay_session, 'sandbox_supported', return_value=supported), \
+                    patch.object(overlay_session.time, 'monotonic', side_effect=iter(range(0, 1000, 5)).__next__), \
+                    patch.object(overlay_session.time, 'sleep'), \
+                    patch.object(overlay_session.host_process, 'stop_group'), \
+                    patch.object(overlay_session.subprocess, 'Popen') as popen:
+                popen.return_value.poll.return_value = None
+                with overlay_session.html_overlay(Path(temporary), Path(temporary), {'SKY_PC_WEB_MENU': '1'}):
+                    environment = popen.call_args.kwargs['env']
+                self.assertEqual('QTWEBENGINE_DISABLE_SANDBOX' in environment, not supported)
+
     def test_trimmed_launcher_uses_available_system_webengine(self):
         with patch.object(overlay_session.importlib.util,'find_spec',return_value=None), \
                 patch.object(overlay_session.sys,'executable','/bundle/python3'), \
