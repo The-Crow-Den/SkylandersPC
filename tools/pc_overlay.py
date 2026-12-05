@@ -208,16 +208,21 @@ def main(argv=None):
         except (OSError,ValueError,TypeError):return
         last_pid=state.get('pid')
         visible=state['visible']
-        if visible:
-            # The game reports device pixels; Qt positions in logical pixels (e.g. 125% scaling
-            # made the overlay 25% too large and pushed the portal panel off the screen).
-            scale=(view.screen() or app.primaryScreen()).devicePixelRatio() or 1.0
-            x,y,width,height=(round(value/scale) for value in state['geometry'])
-            if args.embedded:
-                factor=min(1,3840/state['geometry'][2],2160/state['geometry'][3])
-                frame_size=(round(state['geometry'][2]*factor),round(state['geometry'][3]*factor))
-                x=y=0;width=round(frame_size[0]/scale);height=round(frame_size[1]/scale)
+        # The game reports device pixels; Qt positions in logical pixels (e.g. 125% scaling
+        # made the overlay 25% too large and pushed the portal panel off the screen).
+        scale=(view.screen() or app.primaryScreen()).devicePixelRatio() or 1.0
+        x,y,width,height=(round(value/scale) for value in state['geometry'])
+        if args.embedded:
+            factor=min(1,3840/state['geometry'][2],2160/state['geometry'][3])
+            frame_size=(round(state['geometry'][2]*factor),round(state['geometry'][3]*factor))
+            x=y=0;width=round(frame_size[0]/scale);height=round(frame_size[1]/scale)
+        # Embedded, the page is never on screen: it is sized and kept shown while the menu is
+        # closed, so F6 does not resize it. Resized on opening, the first grabs still held the
+        # old small layout scaled up (an older-looking menu flashed on the first F6).
+        if (visible or args.embedded) and view.geometry().getRect()!=(x,y,width,height):
             view.setGeometry(x,y,width,height);view.setZoomFactor(menu_zoom(width,height))
+        if args.embedded and not view.isVisible():view.show()
+        if visible:
             page.setLifecycleState(QWebEnginePage.LifecycleState.Active)
             if not was_visible:
                 buttons=Qt.MouseButton.NoButton;last_pixels=None;view.show()
@@ -226,7 +231,8 @@ def main(argv=None):
                 if args.embedded:QApplication.sendEvent(view.focusProxy() or view,QEvent(QEvent.Type.FocusIn))
         elif was_visible:
             if args.embedded:release_pointer()
-            view.hide();page.setLifecycleState(QWebEnginePage.LifecycleState.Frozen)
+            else:view.hide()
+            page.setLifecycleState(QWebEnginePage.LifecycleState.Frozen)
         state['embedded']=args.embedded
         portal.state=json.dumps(state,separators=(',',':'),ensure_ascii=False);portal.changed.emit(portal.state);was_visible=visible
         if args.embedded and visible:desktop_events(state)

@@ -162,9 +162,15 @@ def latest_log(last=None):
     return path if path.is_file() else None
 
 
+HELD = {}
+
+
 def hold_session(session):
-    """Lock a live session folder so sweep_sessions leaves it alone; keep the result open."""
+    """Lock a live session folder so sweep_sessions leaves it alone; keep the result open.
+
+    finish_session closes it: Windows cannot delete a folder with an open file."""
     stream = (Path(session) / '.live').open('w', encoding='utf-8')
+    HELD[str(Path(session))] = stream
     try:
         import fcntl
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -231,7 +237,11 @@ def finish_session(session, protected=(), last=None):
         last.rename(old)
     staging.rename(last)
     shutil.rmtree(old, ignore_errors=True)
-    shutil.rmtree(session)
+    held = HELD.pop(str(session), None)
+    if held:
+        held.close()
+    # A file still open elsewhere must not stop a restart; sweep_sessions removes leftovers.
+    shutil.rmtree(session, ignore_errors=True)
     return True
 
 
@@ -1028,7 +1038,8 @@ def run(argv,sessions):
         for item in args.mod_setting:restart += ['--mod-setting',item]
         if 'sixty-fps' in args.mod:
             restart += ['--mod-setting','sixty-fps.automatic='+json.dumps(chosen.get('frame_policy',args.frame_policy)=='auto')]
-        for name,enabled in selected_mods.items():restart.append(('--' if enabled else '--no-')+name)
+        # Only the mods with their own flag; folded ids (trap-master) are read again from the profile.
+        for name in gameplay_mods.NAMES:restart.append(('--' if selected_mods.get(name) else '--no-')+name)
         print('Restarting with saved PC settings.',flush=True)
         # execv skips main's cleanup.
         while sessions:finish_session(*sessions.pop())

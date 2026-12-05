@@ -80,6 +80,10 @@ def html_overlay(directory,root,environment):
         # leaving only the renderer's fallback menu.
         flags=ui_env.get('QTWEBENGINE_CHROMIUM_FLAGS','').split()
         ui_env['QTWEBENGINE_CHROMIUM_FLAGS']=' '.join(flags+[flag for flag in ('--disable-gpu','--disable-gpu-compositing') if flag not in flags])
+        # Chromium's sandboxed renderer cannot start from a non-NTFS Windows drive (exFAT, USB,
+        # WinBtrfs: 0xc0000022) and needs user namespaces on Linux, and then the menu never
+        # opens. The page is the bundled local menu only (pc_overlay.py blocks other URLs).
+        ui_env['QTWEBENGINE_DISABLE_SANDBOX']='1'
         ui_env['QT_QUICK_BACKEND']='software'
         if ui_env.get('SDL_VIDEO_DRIVER')=='x11':ui_env.setdefault('QT_QPA_PLATFORM','xcb')
         with (directory/'pc-overlay.log').open('x', encoding='utf-8') as output:

@@ -169,6 +169,18 @@ class SessionCleanupTests(unittest.TestCase):
             self.assertEqual(run_session.latest_log(last).read_text(encoding='utf-8'), 'second')
             self.assertEqual(list((root/'temp').iterdir()), [])
 
+    def test_finish_releases_the_live_lock_first(self):
+        # Windows cannot delete a folder while its .live file is open: Restart to apply crashed.
+        from tools import run_session
+        with tempfile.TemporaryDirectory() as temporary:
+            session = Path(temporary)/'temp'/'s'
+            session.mkdir(parents=True)
+            held = run_session.hold_session(session)
+            self.assertTrue(run_session.finish_session(session, [], last=Path(temporary)/'last'))
+            self.assertTrue(held.closed)
+            self.assertFalse(session.exists())
+            self.assertNotIn(str(session), run_session.HELD)
+
     def test_finish_refuses_when_user_data_is_inside(self):
         from tools import run_session
         with tempfile.TemporaryDirectory() as temporary:

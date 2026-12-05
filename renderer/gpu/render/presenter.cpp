@@ -441,6 +441,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool) {
     const bool paced = !is_reusing_frame && frame != &blank_frame;
     if (paced) {
         WaitRendered(frame);
+        SkyOverlay::NoteGameFrame();
     }
     const bool shown = PresentImage(frame, [&] {
         if (paced) {

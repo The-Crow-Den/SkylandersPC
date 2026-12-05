@@ -31,6 +31,9 @@ bool Visible();
 /// A line of text over the game until called with null (skyrender_overlay_banner).
 void SetBanner(const char* text);
 
+/// Present thread: a new game frame is presented (not a repeat), for the FPS counter.
+void NoteGameFrame();
+
 /// Present thread: draws into `view` (layout ColorAttachmentOptimal).
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent);
 

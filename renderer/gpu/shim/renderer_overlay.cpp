@@ -601,9 +601,9 @@ bool CapturesInput() {
     return menu_open || prompt_active;
 }
 
-void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
-
-    // Present interval for the FPS readout (measured also while nothing is drawn).
+// The FPS readout counts the game's own frames: a frame shown twice to smooth 30 FPS
+// (Presenter::Present's repeat) or reused while the game draws nothing is not counted.
+void NoteGameFrame() {
     const auto now = std::chrono::steady_clock::now();
     const float ms = std::chrono::duration<float, std::milli>(now - last_present).count();
     last_present = now;
@@ -611,6 +611,14 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         frame_ms_avg = frame_ms_avg == 0.0f ? ms : frame_ms_avg * 0.95f + ms * 0.05f;
     }
     if (sky_pc_report_frame_time) sky_pc_report_frame_time(frame_ms_avg);
+}
+
+void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
+    // Time since the last draw, for the menu's animations and SKY_RENDERER_FPS_PRINT.
+    static std::chrono::steady_clock::time_point last_render{};
+    const auto now = std::chrono::steady_clock::now();
+    const float ms = std::chrono::duration<float, std::milli>(now - last_render).count();
+    last_render = now;
     // SKY_RENDERER_FPS_PRINT=1: the present rate every 5 s on stdout, without the cost of SKY_RENDERER_FRAME_STATS
     // (its timers are in the draw path): to measure as players run the game.
     static const bool fps_print = [] {
